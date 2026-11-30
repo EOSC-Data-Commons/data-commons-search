@@ -55,7 +55,7 @@ from data_commons_search.db import (
     store_messages,
 )
 from data_commons_search.logging import BLUE, BOLD, RESET, setup_logging
-from data_commons_search.mcp_server import mcp, search_data, search_tools
+from data_commons_search.mcp_server import get_dataset_by_id, mcp, search_data, search_tools
 from data_commons_search.models import (
     AgentInput,
     ConversationDetail,
@@ -64,6 +64,7 @@ from data_commons_search.models import (
     LangChainResponseMetadata,
     MessageItem,
     ResourceKind,
+    SearchHit,
     SearchResults,
     TextPart,
     TokenUsageMetadata,
@@ -681,6 +682,29 @@ async def search_endpoint(
     return await search_data(
         q, user_question=" | ".join(q), start_date=start_date, end_date=end_date, creator_name=creator_name
     )
+
+
+@app.get("/dataset")
+async def dataset_endpoint(
+    dataset_id: str = Query(
+        ..., alias="id", min_length=1, max_length=2048, description="The `_id` of a dataset's search hit"
+    ),
+) -> SearchHit:
+    """One dataset by the `_id` of its search hit, with the same fields as in search results.
+
+    For clients that only have a dataset's id: the Data Player gets it in its URL and reads the
+    description from here to match tools. Not rate limited, unlike `/search`: it is a lookup by
+    primary key, and the Matchmaker server calls it for all its users from one address, so they
+    would all share a single anonymous slot.
+    """
+    try:
+        hit = await get_dataset_by_id(dataset_id)
+    except Exception as e:
+        logger.error(f"Dataset lookup failed for {dataset_id!r}: {type(e).__name__} {e}")
+        raise HTTPException(status_code=503, detail="Search index unavailable") from e
+    if hit is None:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    return hit
 
 
 @app.get("/stats")

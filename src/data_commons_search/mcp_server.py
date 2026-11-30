@@ -13,7 +13,7 @@ from data_commons_search.config import settings
 from data_commons_search.embeddings import embed_texts, rerank
 from data_commons_search.models import SearchHit, SearchResults, UserInfo
 from data_commons_search.utils import Timer, logger, timed
-from data_commons_search.zenodo import ZENODO_REPO, search_zenodo_datasets
+from data_commons_search.zenodo import ZENODO_REPO, get_zenodo_dataset, search_zenodo_datasets
 
 # Create MCP server https://github.com/modelcontextprotocol/python-sdk
 mcp = FastMCP(
@@ -31,6 +31,22 @@ opensearch_client = OpenSearch(hosts=[settings.opensearch_url], pool_maxsize=20)
 
 # Guard rail on the `limit` a caller can ask a search tool for
 MAX_RESULTS_COUNT = 50
+
+# The record fields read from the index, shared by the search and the lookup by id so a dataset
+# carries the same metadata whichever way it was fetched.
+DATASET_SOURCE_FIELDS = [
+    "titles",
+    "subjects",
+    "descriptions",
+    "url",
+    "doi",
+    "dates",
+    "publicationYear",
+    "creators",
+    "_harvest_url",
+    "_repo",
+    "_record_identifier",
+]
 
 
 def _log_mcp_user() -> UserInfo | None:
@@ -307,19 +323,7 @@ async def _search_data_one(
 
     body = {
         "size": settings.candidate_pool,
-        "_source": [
-            "titles",
-            "subjects",
-            "descriptions",
-            "url",
-            "doi",
-            "dates",
-            "publicationYear",
-            "creators",
-            "_harvest_url",
-            "_repo",
-            "_record_identifier",
-        ],
+        "_source": DATASET_SOURCE_FIELDS,
         "query": {
             "hybrid": {
                 "queries": [
@@ -414,6 +418,24 @@ async def _search_data_one(
         f"zenodo {zenodo_ms:.0f} ms ({len(zenodo_res.hits)} hits, waited {t_waited.ms:.0f} ms)"
     )
     return [res, zenodo_res]
+
+
+async def get_dataset_by_id(dataset_id: str) -> SearchHit | None:
+    """One dataset by the `_id` of its search hit, or None when we do not know it.
+
+    For callers that only have a dataset's id, such as the Data Player, which gets it in its URL.
+    An `ids` query rather than a document GET, so it also works when `opensearch_index` is an alias
+    over several indices. Raises when OpenSearch fails, so a caller can tell "unknown" from "down".
+    """
+    body = {"size": 1, "_source": DATASET_SOURCE_FIELDS, "query": {"ids": {"values": [dataset_id]}}}
+    resp = await asyncio.to_thread(lambda: opensearch_client.search(index=settings.opensearch_index, body=body))
+    raw_hits = resp.get("hits", {}).get("hits", [])
+    if raw_hits:
+        return SearchHit(**raw_hits[0])
+    # ZENODO FEDERATION: federated Zenodo hits are not in our index, so an id we do not have may be theirs.
+    if settings.zenodo_search_enabled:
+        return await get_zenodo_dataset(dataset_id)
+    return None
 
 
 # @mcp.tool()
