@@ -425,10 +425,20 @@ async def get_dataset_by_id(dataset_id: str) -> SearchHit | None:
 
     For callers that only have a dataset's id, such as the Data Player, which gets it in its URL.
     An `ids` query rather than a document GET, so it also works when `opensearch_index` is an alias
-    over several indices. Raises when OpenSearch fails, so a caller can tell "unknown" from "down".
+    over several indices. Raises when OpenSearch fails and Zenodo cannot answer for the id either,
+    so a caller can tell "unknown" from "down".
     """
     body = {"size": 1, "_source": DATASET_SOURCE_FIELDS, "query": {"ids": {"values": [dataset_id]}}}
-    resp = await asyncio.to_thread(lambda: opensearch_client.search(index=settings.opensearch_index, body=body))
+    try:
+        resp = await asyncio.to_thread(lambda: opensearch_client.search(index=settings.opensearch_index, body=body))
+    except Exception as e:
+        # Degrade like `search_data`: without our index the search still shows Zenodo's hits, so their
+        # ids must still resolve here, or the Data Player fails on a hit the user was just shown.
+        hit = await get_zenodo_dataset(dataset_id) if settings.zenodo_search_enabled else None
+        if hit is None:
+            raise
+        logger.warning(f"OpenSearch lookup failed for {dataset_id!r}, answered from Zenodo: {type(e).__name__} {e}")
+        return hit
     raw_hits = resp.get("hits", {}).get("hits", [])
     if raw_hits:
         return SearchHit(**raw_hits[0])

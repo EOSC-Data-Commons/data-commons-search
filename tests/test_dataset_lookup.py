@@ -117,6 +117,47 @@ async def test_opensearch_failure_raises(monkeypatch: pytest.MonkeyPatch) -> Non
         await mcp_server.get_dataset_by_id(INDEXED_ID)
 
 
+async def test_zenodo_id_resolves_when_opensearch_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Search shows Zenodo's hits even with our index down, so Play on one of them must still work.
+    monkeypatch.setattr(mcp_server, "opensearch_client", FakeOpenSearch(error=ConnectionError("down")))
+    monkeypatch.setattr(mcp_server.settings, "zenodo_search_enabled", True)
+    zenodo_hit = SearchHit(_id=ZENODO_ID, _score=0.0, _source={"titles": [{"title": "Argo float profiles"}]})
+
+    async def zenodo_lookup(dataset_id: str) -> SearchHit | None:
+        return zenodo_hit
+
+    monkeypatch.setattr(mcp_server, "get_zenodo_dataset", zenodo_lookup)
+
+    assert await mcp_server.get_dataset_by_id(ZENODO_ID) is zenodo_hit
+
+
+async def test_opensearch_failure_raises_when_zenodo_has_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    # "Not found" would hide the outage, since the dataset may well be in our index.
+    monkeypatch.setattr(mcp_server, "opensearch_client", FakeOpenSearch(error=ConnectionError("down")))
+    monkeypatch.setattr(mcp_server.settings, "zenodo_search_enabled", True)
+
+    async def zenodo_lookup(dataset_id: str) -> SearchHit | None:
+        return None
+
+    monkeypatch.setattr(mcp_server, "get_zenodo_dataset", zenodo_lookup)
+
+    with pytest.raises(ConnectionError):
+        await mcp_server.get_dataset_by_id(ZENODO_ID)
+
+
+async def test_opensearch_failure_skips_zenodo_when_federation_is_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mcp_server, "opensearch_client", FakeOpenSearch(error=ConnectionError("down")))
+    monkeypatch.setattr(mcp_server.settings, "zenodo_search_enabled", False)
+
+    async def zenodo_lookup(dataset_id: str) -> SearchHit | None:
+        raise AssertionError("Zenodo must not be asked")
+
+    monkeypatch.setattr(mcp_server, "get_zenodo_dataset", zenodo_lookup)
+
+    with pytest.raises(ConnectionError):
+        await mcp_server.get_dataset_by_id(ZENODO_ID)
+
+
 @pytest.mark.parametrize("dataset_id", [ZENODO_ID, "https://zenodo.org/records/123", "https://zenodo.org/records/123/"])
 async def test_zenodo_record_lookup(monkeypatch: pytest.MonkeyPatch, dataset_id: str) -> None:
     requests = fake_zenodo(monkeypatch, lambda request: httpx.Response(200, json=ZENODO_RECORD))
