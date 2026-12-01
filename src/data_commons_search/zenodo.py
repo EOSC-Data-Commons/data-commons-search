@@ -24,8 +24,6 @@ TIMEOUT_S = 12.0
 MAX_SIZE = 25
 
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
-# The two `_id` shapes `_to_search_hit` gives a Zenodo hit: its DOI URL or its landing page.
-_ZENODO_ID_RE = re.compile(r"^https://(?:doi\.org/10\.5281/zenodo\.|zenodo\.org/records/)(\d+)/?$", re.IGNORECASE)
 
 
 def _strip_html(text: str | None) -> str | None:
@@ -157,29 +155,3 @@ async def search_zenodo_datasets(
     hits = [hit for rank, rec in enumerate(records) if (hit := _to_search_hit(rec, rank, total)) is not None]
     logger.debug(f"Zenodo search returned {len(hits)} hits for {query!r}")
     return SearchResults(total_found=int((payload.get("hits") or {}).get("total") or 0), hits=hits)
-
-
-async def get_zenodo_dataset(dataset_id: str) -> SearchHit | None:
-    """One Zenodo record by the `_id` of a federated Zenodo hit, in our own format, or None.
-
-    Never raises, like the search: an id that is not Zenodo's, a record they do not have or a
-    failing API all return None, so the caller answers "not found" instead of erroring.
-    """
-    match = _ZENODO_ID_RE.match(dataset_id.strip())
-    if not match:
-        return None
-    headers = {"accept": "application/json"}
-    if settings.zenodo_api_key:
-        headers["authorization"] = f"Bearer {settings.zenodo_api_key}"
-    try:
-        async with httpx.AsyncClient(timeout=TIMEOUT_S, follow_redirects=True) as client:
-            resp = await client.get(f"{ZENODO_API}/{match.group(1)}", headers=headers)
-            if resp.status_code in (404, 410):
-                return None
-            resp.raise_for_status()
-            record = resp.json()
-    except Exception as e:
-        # A timeout stringifies to "", so log the class too or the reason is invisible
-        logger.warning(f"Zenodo record lookup failed for {dataset_id!r}: {type(e).__name__} {e}")
-        return None
-    return _to_search_hit(record, 0, 1)

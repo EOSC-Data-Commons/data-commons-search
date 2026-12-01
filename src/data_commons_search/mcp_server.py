@@ -13,7 +13,7 @@ from data_commons_search.config import settings
 from data_commons_search.embeddings import embed_texts, rerank
 from data_commons_search.models import SearchHit, SearchResults, UserInfo
 from data_commons_search.utils import Timer, logger, timed
-from data_commons_search.zenodo import ZENODO_REPO, get_zenodo_dataset, search_zenodo_datasets
+from data_commons_search.zenodo import ZENODO_REPO, search_zenodo_datasets
 
 # Create MCP server https://github.com/modelcontextprotocol/python-sdk
 mcp = FastMCP(
@@ -421,31 +421,19 @@ async def _search_data_one(
 
 
 async def get_dataset_by_id(dataset_id: str) -> SearchHit | None:
-    """One dataset by the `_id` of its search hit, or None when we do not know it.
+    """One dataset of our index by the `_id` of its search hit, or None when the index does not have it.
 
     For callers that only have a dataset's id, such as the Data Player, which gets it in its URL.
     An `ids` query rather than a document GET, so it also works when `opensearch_index` is an alias
-    over several indices. Raises when OpenSearch fails and Zenodo cannot answer for the id either,
-    so a caller can tell "unknown" from "down".
+    over several indices. Raises when OpenSearch fails, so a caller can tell "unknown" from "down".
+
+    Federated Zenodo hits are not in our index, so they are not found: the Zenodo maintainers asked
+    us not to look records up through their API (strict rate limits and timeouts).
     """
     body = {"size": 1, "_source": DATASET_SOURCE_FIELDS, "query": {"ids": {"values": [dataset_id]}}}
-    try:
-        resp = await asyncio.to_thread(lambda: opensearch_client.search(index=settings.opensearch_index, body=body))
-    except Exception as e:
-        # Degrade like `search_data`: without our index the search still shows Zenodo's hits, so their
-        # ids must still resolve here, or the Data Player fails on a hit the user was just shown.
-        hit = await get_zenodo_dataset(dataset_id) if settings.zenodo_search_enabled else None
-        if hit is None:
-            raise
-        logger.warning(f"OpenSearch lookup failed for {dataset_id!r}, answered from Zenodo: {type(e).__name__} {e}")
-        return hit
+    resp = await asyncio.to_thread(lambda: opensearch_client.search(index=settings.opensearch_index, body=body))
     raw_hits = resp.get("hits", {}).get("hits", [])
-    if raw_hits:
-        return SearchHit(**raw_hits[0])
-    # ZENODO FEDERATION: federated Zenodo hits are not in our index, so an id we do not have may be theirs.
-    if settings.zenodo_search_enabled:
-        return await get_zenodo_dataset(dataset_id)
-    return None
+    return SearchHit(**raw_hits[0]) if raw_hits else None
 
 
 # @mcp.tool()
