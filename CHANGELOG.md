@@ -1,5 +1,21 @@
 # 🪵 Changelog
 
+## [0.10.4](https://github.com/EOSC-Data-Commons/data-commons-search/compare/v0.10.3..v0.10.4) - 2026-12-04
+
+### ⛰️ Features
+
+- Request the entitlements scope at login - ([be4f933](https://github.com/EOSC-Data-Commons/data-commons-search/commit/be4f933c1cf3099dcf528a3417683e8de478bd44))
+
+## [0.10.3](https://github.com/EOSC-Data-Commons/data-commons-search/compare/v0.10.2..v0.10.3) - 2026-11-26
+
+### ⛰️ Features
+
+- Add _record_identifier field to models for enhanced record tracking - ([99fc2ec](https://github.com/EOSC-Data-Commons/data-commons-search/commit/99fc2ecc62e46674baf725bc08133a1ef4d95bc7))
+
+### 🐛 Bug Fixes
+
+- Update lifespan function type hint to use AsyncGenerator for better clarity - ([8f13c98](https://github.com/EOSC-Data-Commons/data-commons-search/commit/8f13c98a58d7708b7a4dfd1d8b9b56670a36fe7b))
+
 ## [0.10.2](https://github.com/EOSC-Data-Commons/data-commons-search/compare/v0.10.1..v0.10.2) - 2026-09-30
 
 ## [0.10.1](https://github.com/EOSC-Data-Commons/data-commons-search/compare/v0.10.0..v0.10.1) - 2026-09-26
