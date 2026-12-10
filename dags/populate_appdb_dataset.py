@@ -80,7 +80,8 @@ def populate_appdb_dataset_dag() -> None:
     def create_appdb_tables() -> None:
         """Create the missing appdb tables from the SQLAlchemy models, as the ingest role which then owns them.
 
-        The deferred search indexes are left to search_build_indexes. Roles and extensions: scripts/init_roles.sql.
+        The deferred search indexes are left to search_build_indexes. The roles and extensions are created
+        by the metadata-warehouse (create_sql/appdb/permissions.sql).
         Only creates: no migration, after a change of the models appdb is reset with scripts/reset_db.sh
         """
         with appdb_engine(get_settings()).begin() as conn:

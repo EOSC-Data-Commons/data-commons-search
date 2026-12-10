@@ -117,45 +117,44 @@ cd ../metadata-warehouse
 docker compose up postgres
 ```
 
-To create the empty `appdb`, run from the `metadata-warehouse` repo:
+To create `appdb` with its extensions, its 2 roles and their grants (defined in the `scripts/postgres_data/create_sql/appdb/permissions.sql` of the metadata-warehouse), run from the `metadata-warehouse` repo:
 
 ```sh
-docker compose exec postgres sh -c 'createdb -U "$POSTGRES_USER" appdb'
+uv run --directory scripts/postgres_data create_db.py --db appdb
 ```
 
-Its tables are created from the SQLAlchemy models of [`db_models.py`](src/data_commons_search/db_models.py) and [`dataset_models.py`](src/data_commons_search/dataset_models.py) when missing, by the `create_appdb_tables` task of the `populate_appdb_dataset` DAG. Two roles access `appdb`:
+Its tables are created from the SQLAlchemy models of [`db_models.py`](src/data_commons_search/db_models.py) and [`dataset_models.py`](src/data_commons_search/dataset_models.py) when missing, by the `create_appdb_tables` task of the `search_populate_appdb_dataset` DAG. Two roles access `appdb`:
 
 | Role | Env vars | Access |
 | --- | --- | --- |
 | `app` | `POSTGRES_APPDB_SEARCH_USER`, `POSTGRES_APPDB_SEARCH_PASSWORD` | the search API: reads and writes the rows of all the `appdb` tables, through default privileges on the tables the ingest role creates |
 | `appdb_ingest` | `POSTGRES_APPDB_INGEST_USER`, `POSTGRES_APPDB_INGEST_PASSWORD` | the DAGs and `scripts/compute_stats.py`: reads all the warehouse databases (`datasetdb`, `tooldb`, `filedb`, `appdb`), creates (so owns) and writes the `appdb` tables |
 
-Until the metadata-warehouse creates them, create the roles (with the passwords of `keys.env`), their grants and the extensions with [`init_roles.sql`](scripts/init_roles.sql), as the warehouse admin, from the `metadata-warehouse` repo:
+The roles are created without a password, set the ones of `keys.env` as the warehouse admin:
 
 ```sh
-docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d appdb -v ON_ERROR_STOP=1 \
-  -v search_user=app -v search_password=... \
-  -v ingest_user=appdb_ingest -v ingest_password=...' < ../data-commons-search/scripts/init_roles.sql
+docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d appdb -v ON_ERROR_STOP=1' <<'SQL'
+ALTER ROLE app PASSWORD '...';
+ALTER ROLE appdb_ingest PASSWORD '...';
+SQL
 ```
 
-Then create the tables by running the `create_appdb_tables` task of the `populate_appdb_dataset` DAG (it runs at the start of each DAG run, the API needs the user tables before the first one):
+Then create the tables by running the `create_appdb_tables` task of the `search_populate_appdb_dataset` DAG (it runs at the start of each DAG run, the API needs the user tables before the first one):
 
 ```sh
-docker compose exec airflow-worker airflow tasks test populate_appdb_dataset create_appdb_tables
+docker compose exec airflow-worker airflow tasks test search_populate_appdb_dataset create_appdb_tables
 ```
 
-> [!IMPORTANT]
->
-> The password of an existing role is not updated, change it with:
->
-> ```sql
-> ALTER USER app WITH PASSWORD 'newpassword';
-> ```
-
-Reset db:
+Reset db in metadata-warehouse folder:
 
 ```sh
 docker compose down --volumes --remove-orphans
+```
+
+To delete the warehouse volumes and run all these steps again on empty databases:
+
+```sh
+./scripts/reset_db.sh
 ```
 
 ### ⚡️ Start dev server
@@ -221,7 +220,7 @@ Changes in `dags/` are picked up directly, changes in `src/` need a restart of t
 Trigger the dags from the airflow web UI, or CLI:
 
 ```sh
-docker compose exec airflow-worker airflow dags trigger populate_appdb_dataset -c '{"full": true, "repositories": ["DASCH", "FINBIF"]}'
+docker compose exec airflow-worker airflow dags trigger search_populate_appdb_dataset -c '{"full": true, "repositories": ["DASCH", "FINBIF"]}'
 ```
 
 ### 🔐 Secrets Store
