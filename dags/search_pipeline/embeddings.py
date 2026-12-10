@@ -257,7 +257,7 @@ class EmbeddingStats:
 
 def reset_embeddings(appdb: Connection, dimensions: int) -> None:
     """Empty the table before a full run. The vector indexes are dropped during the bulk load, their
-    clusters must be computed from the new vectors, rebuild_indexes recreates them."""
+    clusters must be computed from the new vectors, search_build_indexes recreates them."""
     with appdb.begin():
         for index in filter(is_vector_index, search_indexes()):
             appdb.execute(DropIndex(index, if_exists=True))

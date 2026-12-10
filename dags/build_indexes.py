@@ -14,7 +14,7 @@ from search_pipeline.indexes import build_indexes
 
 
 @dag(
-    dag_id="rebuild_indexes",
+    dag_id="search_build_indexes",
     description="Create or rebuild the search indexes of the appdb dataset tables",
     schedule=[EMBEDDING_TABLE],
     start_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
@@ -34,7 +34,7 @@ from search_pipeline.indexes import build_indexes
     },
     tags=["search"],
 )
-def rebuild_indexes_dag() -> None:
+def build_indexes_dag() -> None:
     @task
     def build() -> dict[str, int]:
         params = get_current_context()["params"]
@@ -48,4 +48,4 @@ def rebuild_indexes_dag() -> None:
     build()
 
 
-rebuild_indexes_dag()
+build_indexes_dag()

@@ -1,7 +1,7 @@
 """appdb.dataset -> appdb.dataset_embedding, second DAG of the search pipeline.
 
 Triggered by populate_appdb_dataset, embeds the datasets it queued (new, or with a changed title,
-keywords or description). Its `appdb_embedding_table` asset event triggers rebuild_indexes. The
+keywords or description). Its `appdb_embedding_table` asset event triggers search_build_indexes. The
 task is skipped, which stops the pipeline there, when no dataset was embedded.
 """
 
@@ -17,7 +17,7 @@ from search_pipeline.embeddings import generate_embeddings
 
 
 @dag(
-    dag_id="generate_embeddings",
+    dag_id="search_generate_embeddings",
     description="Generate the named embeddings of the appdb datasets",
     schedule=[DATASET_TABLE],
     start_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
@@ -30,7 +30,7 @@ from search_pipeline.embeddings import generate_embeddings
             False,
             type="boolean",
             description="Re-embed every dataset, e.g. after changing the model. Drops the vector indexes "
-            "during the load, rebuild_indexes recreates them",
+            "during the load, search_build_indexes recreates them",
         ),
         "batch_size": Param(64, type="integer", minimum=1, description="Texts per embeddings API request"),
         "concurrency": Param(
@@ -59,7 +59,7 @@ def generate_embeddings_dag() -> None:
             verify=params["verify"],
             limit=params["limit"],
         )
-        # A skipped task emits no asset event, so rebuild_indexes does not run
+        # A skipped task emits no asset event, so search_build_indexes does not run
         if not stats.datasets:
             raise AirflowSkipException("No dataset to embed")
         context["outlet_events"][EMBEDDING_TABLE].extra = {"full": params["full"], **stats.as_dict()}

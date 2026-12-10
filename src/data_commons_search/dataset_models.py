@@ -15,7 +15,7 @@ the repositories it was found in, with its identifier there.
 dags/search_pipeline/embeddings.py).
 
 The search indexes are declared on the models but marked DEFERRED: `create_all` skips them and
-the rebuild_indexes DAG builds them after a bulk load. The VectorChord clusters are computed from
+the search_build_indexes DAG builds them after a bulk load. The VectorChord clusters are computed from
 the rows present when the index is built, and BM25 also builds faster in one pass.
 """
 
@@ -46,7 +46,7 @@ SEARCH_FIELDS = ("title", "keywords", "description")
 TEXT_CONFIG = "english"
 # Vector size of the embedding model (EMBED_DIMENSIONS of the DAGs). Read at import: the column type depends on it
 EMBED_DIMENSIONS = int(os.environ.get("EMBED_DIMENSIONS", "768"))
-# Marks the indexes built by rebuild_indexes instead of `create_all`
+# Marks the indexes built by search_build_indexes instead of `create_all`
 DEFERRED = {"deferred": True}
 
 # Comparable form of the name of a person or organization: lowercase, no accents, words sorted, so
@@ -370,6 +370,6 @@ def is_vector_index(index: Index) -> bool:
     return index.dialect_options["postgresql"]["using"] == "vchordrq"
 
 
-# `create_all` skips the deferred indexes, rebuild_indexes executes their CreateIndex directly (not filtered)
+# `create_all` skips the deferred indexes, search_build_indexes executes their CreateIndex directly (not filtered)
 for _index in search_indexes():
     _index.ddl_if(callable_=lambda *_, **__: False)
