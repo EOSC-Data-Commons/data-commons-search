@@ -45,7 +45,7 @@ def save_watermarks(watermarks: dict[str, datetime]) -> None:
 
 
 @dag(
-    dag_id="populate_appdb_dataset",
+    dag_id="search_populate_appdb_dataset",
     description="Transform the datasetdb records into the appdb dataset table",
     # Manual for now, unpausing a scheduled DAG starts a run of all repositories right away.
     # "@daily" once deployed
@@ -80,7 +80,7 @@ def populate_appdb_dataset_dag() -> None:
     def create_appdb_tables() -> None:
         """Create the missing appdb tables from the SQLAlchemy models, as the ingest role which then owns them.
 
-        The deferred search indexes are left to rebuild_indexes. Roles and extensions: scripts/init_roles.sql.
+        The deferred search indexes are left to search_build_indexes. Roles and extensions: scripts/init_roles.sql.
         Only creates: no migration, after a change of the models appdb is reset with scripts/reset_db.sh
         """
         with appdb_engine(get_settings()).begin() as conn:
@@ -103,7 +103,7 @@ def populate_appdb_dataset_dag() -> None:
         # Only a complete read moves the watermarks, of the repositories it covered. A failed run raised above
         if not params["limit"] and stats.read_started:
             save_watermarks(watermarks | dict.fromkeys(stats.repositories, stats.read_started))
-        # A skipped task emits no asset event, so the next DAGs do not run. rebuild_indexes is the last of
+        # A skipped task emits no asset event, so the next DAGs do not run. search_build_indexes is the last of
         # them: changes with nothing to embed (creators, subjects) get their indexes and statistics here
         if not queued_count(settings):
             if stats.inserted or stats.updated or stats.deleted:
