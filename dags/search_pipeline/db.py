@@ -13,7 +13,17 @@ def _engine(dsn: str, options: str = "") -> Engine:
     """Engine on a libpq DSN. A task is a short lived process, no point in pooling."""
 
     def connect() -> Any:
-        return psycopg.connect(dsn, options=options or None, application_name="search_pipeline")
+        # TCP keepalives: a session waiting minutes on an index build is not dropped as idle by a VPN or
+        # NAT between the worker and a remote server, and a dead server is noticed instead of hanging
+        return psycopg.connect(
+            dsn,
+            options=options or None,
+            application_name="search_pipeline",
+            keepalives=1,
+            keepalives_idle=30,
+            keepalives_interval=10,
+            keepalives_count=6,
+        )
 
     return create_engine("postgresql+psycopg://", creator=connect, poolclass=NullPool)
 
