@@ -7,7 +7,18 @@ from datetime import datetime
 from typing import Any
 
 from pydantic import TypeAdapter
-from sqlalchemy import DateTime, ForeignKey, ForeignKeyConstraint, Integer, String, create_engine, delete, func, select
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    LargeBinary,
+    String,
+    create_engine,
+    delete,
+    func,
+    select,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
@@ -99,6 +110,25 @@ class RateLimit(Base):
     key: Mapped[str] = mapped_column(String(255), primary_key=True)
     count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     window_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class LlmToken(Base):
+    """An encrypted token for the LLM proxy, from an EGI Check-in token exchange.
+
+    Shared by all workers so that each access token needs one exchange, not one per worker. The row
+    id and the encryption key are both derived from the user's access token, so a row cannot be
+    found or decrypted without it (see `llm_token.py`). `lease_until` marks an exchange in progress:
+    only the worker holding the lease runs it, the others wait for the result. Rows are read and
+    written with plain SQL in `llm_token.py`; this model exists so the table is created and exported
+    alongside the other ORM tables.
+    """
+
+    __tablename__ = "llm_tokens"
+
+    row_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    sealed_token: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class StatsSnapshot(Base):

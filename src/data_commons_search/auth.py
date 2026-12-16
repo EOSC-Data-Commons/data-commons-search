@@ -15,6 +15,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.security import OpenIdConnect
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 
+from data_commons_search import llm_token
 from data_commons_search.config import settings
 from data_commons_search.db import ensure_user_exists
 from data_commons_search.models import UserInfo
@@ -188,6 +189,21 @@ async def _refresh_access_token(refresh_token: str) -> dict[str, Any] | None:
         return resp.json()
 
 
+async def _schedule_llm_token(access_token: str) -> None:
+    """Start the LLM token exchange for a validated access token in the background, see `llm_token.py`.
+
+    Runs on every authenticated request, so a new access token (after login or a refresh) starts
+    the slow exchange right away. Never raises: a failure here must not log the user out.
+    """
+    if not llm_token.enabled():
+        return
+    try:
+        oidc_config = await get_oidc_config()
+        llm_token.schedule_exchange(access_token, oidc_config["token_endpoint"])
+    except Exception as exc:
+        logger.warning(f"Could not schedule the LLM token exchange: {type(exc).__name__}: {exc}")
+
+
 async def get_current_user(request: Request, response: Response) -> UserInfo | None:
     """Extract current user from access token cookie.
 
@@ -213,6 +229,7 @@ async def get_current_user(request: Request, response: Response) -> UserInfo | N
             user, status_code = await _fetch_userinfo(access_token)
             if user is not None:
                 request.state.access_token = access_token
+                await _schedule_llm_token(access_token)
                 return user
             # Token may be expired/invalid, try refresh flow below.
             if status_code not in (401, 403):
@@ -246,6 +263,8 @@ async def get_current_user(request: Request, response: Response) -> UserInfo | N
         }
         request.state.access_token = new_access_token
         user, _ = await _fetch_userinfo(new_access_token)
+        if user is not None:
+            await _schedule_llm_token(new_access_token)
         return user
     except Exception as e:
         logger.warning(f"Failed to get user info: {e}")
@@ -288,6 +307,34 @@ async def require_auth(
             detail="Not authenticated",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    return user
+
+
+async def require_bearer(request: Request) -> UserInfo:
+    """Dependency for server-to-server routes: an access token in an `Authorization: Bearer` header.
+
+    Cookies are ignored on purpose. Browsers reach this API through Matchmaker's proxies carrying the
+    httpOnly `access_token` cookie, which no script in the page can read, so they cannot build this
+    header. A route using this dependency therefore only answers callers that hold the access token
+    themselves, such as the Matchmaker server, and an injected script cannot use it. Sets
+    `request.state.access_token`. Does not refresh: the caller sends a current access token.
+    """
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    token = token.strip()
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(
+            status_code=401, detail="Bearer access token required", headers={"WWW-Authenticate": "Bearer"}
+        )
+    try:
+        user, _ = await _fetch_userinfo(token)
+    except httpx.HTTPError as exc:
+        logger.warning(f"Could not validate a bearer token: {type(exc).__name__}: {exc}")
+        raise HTTPException(status_code=503, detail="Could not validate the access token") from exc
+    if user is None:
+        raise HTTPException(
+            status_code=401, detail="Invalid or expired access token", headers={"WWW-Authenticate": "Bearer"}
+        )
+    request.state.access_token = token
     return user
 
 
@@ -478,6 +525,7 @@ async def auth_callback(request: Request, state: str, code: str | None = None) -
     user, _ = await _fetch_userinfo(tokens.get("access_token"))
     if user is not None:
         ensure_user_exists(user)
+        await _schedule_llm_token(tokens.get("access_token"))
     return response
 
 

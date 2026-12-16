@@ -101,6 +101,10 @@ class Settings(BaseSettings):
     mistral_api_key: str = ""
     llm_max_tokens: int = 8192  # or 4096
     llm_seed: int = 42
+    # Per-user LLM access through EGI Check-in token exchange (EGI Jira EDCWP3-15): the Check-in client id
+    # of the LLM proxy, used as `audience` when exchanging the user's access token (e.g. "fedllmopenwebui").
+    # Leave empty to disable the exchange and the `/auth/llm-token` endpoint.
+    llm_token_audience: str = ""
     # Whether to forward the model's <think>...</think> reasoning to the frontend.
     # Off until the frontend can render thinking content properly.
     stream_thinking: bool = False

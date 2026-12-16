@@ -212,6 +212,31 @@ curl -s "$BASE/auth/keys/vip" --cookie "access_token=$TOKEN"
 curl -s -X DELETE "$BASE/auth/keys/vip" --cookie "access_token=$TOKEN"
 ```
 
+### 🎟️ Per-user LLM token
+
+The LLM proxy can identify each user instead of everyone sharing one API key. It accepts an EGI Check-in token issued for its own client, so the server exchanges the user's access token for one with the proxy's client id as audience ([token exchange](https://docs.egi.eu/providers/check-in/sp/), RFC 8693), authenticating with `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. Enable it with the proxy's Check-in client id:
+
+```sh
+LLM_TOKEN_AUDIENCE=fedllmopenwebui
+```
+
+The exchanged token expires together with the access token it came from, and an exchange can take over a minute on Check-in. So the exchange starts in the background whenever a request brings a newer access token, and the result is stored in the `llm_tokens` table, shared by all workers. `GET /auth/llm-token` returns it (waiting for the exchange when it is not ready yet), for the Matchmaker server to pass on to the services that call the LLM for the user:
+
+```sh
+curl -s "$BASE/auth/llm-token" -H "Authorization: Bearer $TOKEN"
+# {"access_token": "eyJ...", "token_type": "Bearer", "expires_at": 1797000000, "expires_in": 3400}
+```
+
+The endpoint takes the user's access token only as an `Authorization: Bearer` header and ignores the session cookie. Browsers only hold that token in an httpOnly cookie that no script can read, so a browser cannot obtain the LLM token, not even through a script injected into the page; only the Matchmaker server, which reads the cookie server-side, can.
+
+It answers 404 when `LLM_TOKEN_AUDIENCE` is not set, 502 or 504 when Check-in refuses or does not answer, and 503 with `Retry-After` when the user's session expires in less than 2 minutes.
+
+The `llm_tokens` table holds nothing usable on its own. Each row's id and encryption key are derived from the user's access token (HKDF-SHA256), the token is encrypted with AES-256-GCM, and the table stores neither the user's id nor the access token. So a database dump or backup reveals no token and cannot be linked to users; only a request carrying the matching access token can find and decrypt its row. Expired rows are deleted. To invalidate every stored token at once, change `_HKDF_INFO` in `llm_token.py`.
+
+> [!IMPORTANT]
+>
+> Services that receive the LLM token must treat it like a password: send it only in an `Authorization` header or gRPC metadata over TLS, never in a URL, a request body or a log line, and never store it.
+
 ### 🐳 Deploy with Docker
 
 Create a `keys.env` file with the API keys (see above for complete example):

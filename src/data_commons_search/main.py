@@ -21,7 +21,7 @@ from ag_ui.core import (
     ToolCallResultEvent,
     ToolCallStartEvent,
 )
-from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse, StreamingResponse
 from langchain.messages import AIMessage, AIMessageChunk, AnyMessage, HumanMessage, SystemMessage, ToolMessage
@@ -36,13 +36,16 @@ from mcp.types import TextContent
 from pydantic import AnyHttpUrl
 from starlette.middleware.authentication import AuthenticationMiddleware
 
+from data_commons_search import llm_token
 from data_commons_search.auth import (
     EgiTokenVerifier,
     UserInfo,
     apply_pending_auth_cookies,
+    get_oidc_config,
     oidc_issuer_url,
     optional_auth,
     require_auth,
+    require_bearer,
 )
 from data_commons_search.auth import router as auth_router
 from data_commons_search.config import settings
@@ -658,6 +661,36 @@ async def delete_conversations_endpoint(
 ) -> None:
     """Delete one or more conversations by their thread IDs. Only deletes conversations owned by the authenticated user."""
     delete_conversations(user.sub, thread_ids)
+
+
+@app.get("/auth/llm-token", tags=["Authentication"])
+async def llm_token_endpoint(
+    request: Request, response: Response, _user: UserInfo = Depends(require_bearer)
+) -> llm_token.LlmTokenOut:
+    """The user's own token for the LLM proxy, from an EGI Check-in token exchange.
+
+    For the Matchmaker server, which hands it to the services that call the LLM on the user's behalf
+    (Coordinator, tool registry) instead of a shared API key. The exchange normally runs in the
+    background after login, so the token is ready; when it is not, this waits for it, which can take
+    over a minute. 404 when the exchange is not configured (`LLM_TOKEN_AUDIENCE`).
+
+    Takes the access token only as `Authorization: Bearer`, never from the cookie (see `require_bearer`),
+    so a browser cannot obtain the token, not even through a script injected into the page.
+    """
+    if not llm_token.enabled():
+        raise HTTPException(status_code=404, detail="LLM token exchange is not configured")
+    # Validated by `require_bearer`; the LLM token is bound to it, so it is only ever served to its bearer
+    access_token: str | None = getattr(request.state, "access_token", None)
+    if not access_token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    oidc_config = await get_oidc_config()
+    try:
+        token = await llm_token.get_llm_token(access_token, oidc_config["token_endpoint"])
+    except llm_token.LlmTokenError as exc:
+        headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None
+        raise HTTPException(status_code=exc.status_code, detail=str(exc), headers=headers) from exc
+    response.headers["Cache-Control"] = "no-store"
+    return llm_token.LlmTokenOut.from_token(token)
 
 
 @app.get("/search")
