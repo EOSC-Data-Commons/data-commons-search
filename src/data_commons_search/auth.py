@@ -469,10 +469,12 @@ async def auth_callback(request: Request, state: str, code: str | None = None) -
     response.delete_cookie(key="oauth_state")
     response.delete_cookie(key="pkce_verifier")
     response.delete_cookie(key="post_login_redirect")
-    logger.info(tokens)
-    logger.info(f"User authenticated successfully via OIDC.\nRefresh token: {tokens.get('refresh_token')}")
-    logger.info(f"export ACCESS_TOKEN={tokens.get('access_token')}")
-    # logger.info(await _fetch_userinfo(tokens.get("access_token")))
+    # Never log the tokens themselves: logs are shipped to ELK, and anyone holding a user's access or
+    # refresh token can act as that user until it expires.
+    logger.info("User authenticated successfully via OIDC")
+    if settings.debug_enabled:
+        # Local development only, to call the API with curl
+        logger.info(f"export ACCESS_TOKEN={tokens.get('access_token')}")
     user, _ = await _fetch_userinfo(tokens.get("access_token"))
     if user is not None:
         ensure_user_exists(user)
